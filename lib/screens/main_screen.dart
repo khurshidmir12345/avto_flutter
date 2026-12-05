@@ -134,7 +134,7 @@ class _MainScreenState extends State<MainScreen> {
             activeIcon: _isGuest
                 ? PhosphorIcon(PhosphorIconsFill.userPlus, size: 24)
                 : const PhosphorIcon(PhosphorIconsFill.user, size: 24),
-            label: _isGuest ? "Ro'yxatdan o'tish" : 'Profil',
+            label: _isGuest ? 'Kirish' : 'Profil',
           ),
         ],
       ),
@@ -182,33 +182,16 @@ class _MainScreenState extends State<MainScreen> {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: () => Navigator.pushNamed(context, AppRoutes.register),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: const Text(
-                  "Ro'yxatdan o'tish",
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
                 onPressed: () => Navigator.pushNamed(context, AppRoutes.login),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                 ),
                 child: const Text(
-                  'Hisobim bor, kirish',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  'Kirish',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
               ),
             ),

@@ -98,14 +98,14 @@ Future<bool> requireAuth(BuildContext context, {String? message}) async {
             ),
             const SizedBox(height: 16),
             Text(
-              "Ro'yxatdan o'ting",
+              "Tizimga kiring",
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              message ?? "Bu funksiyadan foydalanish uchun ro'yxatdan o'ting.",
+              message ?? "Bu funksiyadan foydalanish uchun telefon raqamingiz bilan kiring.",
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
@@ -139,7 +139,7 @@ Future<bool> requireAuth(BuildContext context, {String? message}) async {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: const Text("Ro'yxatdan o'tish"),
+                  child: const Text('Kirish'),
                 ),
               ),
             ],
@@ -150,7 +150,7 @@ Future<bool> requireAuth(BuildContext context, {String? message}) async {
   );
 
   if (result == true && context.mounted) {
-    Navigator.pushNamed(context, AppRoutes.register);
+    Navigator.pushNamed(context, AppRoutes.login);
   }
   return false;
 }

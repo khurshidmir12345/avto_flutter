@@ -161,7 +161,7 @@ class ApiService {
         Uri.parse(ApiConstants.changePasswordUrl),
         headers: headers,
         body: jsonEncode({
-          'current_password': currentPassword,
+          if (currentPassword.isNotEmpty) 'current_password': currentPassword,
           'password': password,
           'password_confirmation': passwordConfirmation,
         }),

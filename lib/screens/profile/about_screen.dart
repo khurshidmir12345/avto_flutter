@@ -37,7 +37,7 @@ class AboutScreen extends StatelessWidget {
               title: "Ilova qanday ishlaydi?",
               body: null,
               bullets: const [
-                "Ro'yxatdan o'ting va hisobingizga kiring.",
+                "Telefon raqamingiz bilan bir necha soniyada kiring.",
                 "E'lonlar bo'limida barcha mashinalarni ko'ring.",
                 "O'zingizga yoqqan mashinani tanlang va egasi bilan bog'laning.",
                 "O'z mashinangizni sotmoqchi bo'lsangiz, e'lon yarating — rasmlar, narx, tavsif qo'shing.",

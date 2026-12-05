@@ -242,7 +242,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (result.success) {
       await StorageService.clearAll();
       if (!mounted) return;
-      Navigator.pushNamedAndRemoveUntil(context, AppRoutes.register, (_) => false);
+      Navigator.pushNamedAndRemoveUntil(context, AppRoutes.login, (_) => false);
       showSnackBar(context, result.message);
     } else {
       showSnackBar(context, result.message, isError: true);
@@ -760,8 +760,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _buildSectionItem(
                       theme: theme,
                       icon: PhosphorIconsRegular.key,
-                      title: "Parolni o'zgartirish",
-                      onTap: () => Navigator.pushNamed(context, AppRoutes.changePassword),
+                      title: (_user?.hasPassword ?? true) ? "Parolni o'zgartirish" : "Parol o'rnatish",
+                      subtitle: (_user?.hasPassword ?? true) ? null : 'Parol bilan tezroq kirish uchun',
+                      onTap: () async {
+                        await Navigator.pushNamed(
+                          context,
+                          AppRoutes.changePassword,
+                          arguments: _user?.hasPassword ?? true,
+                        );
+                        if (mounted) _loadUser(showLoading: false);
+                      },
                     ),
                     _buildDivider(theme),
                     _buildSectionItem(

@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import '../screens/main_screen.dart';
 import '../screens/auth/auth_check_screen.dart';
-import '../screens/auth/login_screen.dart';
-import '../screens/auth/register_screen.dart';
-import '../screens/auth/otp_screen.dart';
+import '../screens/auth/phone_auth_screen.dart';
 import '../screens/listings/create_elon_screen.dart';
 import '../screens/listings/my_elonlar_screen.dart';
 import '../screens/chat/chat_list_screen.dart';
@@ -48,9 +46,10 @@ class AppRoutes {
         final tab = args is int ? args : null;
         return MainScreen(initialTab: tab);
       },
-      login: (context) => const LoginScreen(),
-      register: (context) => const RegisterScreen(),
-      otp: (context) => const OtpScreen(),
+      // Yagona kirish oqimi: register/otp eski havolalar ham shu ekranga olib keladi
+      login: (context) => const PhoneAuthScreen(),
+      register: (context) => const PhoneAuthScreen(),
+      otp: (context) => const PhoneAuthScreen(),
       createElon: (context) => const CreateElonScreen(),
       myElonlar: (context) => const MyElonlarScreen(),
       chatList: (context) => const ChatListScreen(),

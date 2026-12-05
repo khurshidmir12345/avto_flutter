@@ -12,6 +12,7 @@ class UserModel {
   final String? telegramUsername;
   final String? telegramFirstName;
   final String? telegramLastName;
+  final bool hasPassword;
 
   const UserModel({
     required this.id,
@@ -27,6 +28,7 @@ class UserModel {
     this.telegramUsername,
     this.telegramFirstName,
     this.telegramLastName,
+    this.hasPassword = true,
   });
 
   bool get hasTelegramLinked => telegramUserId != null;
@@ -46,6 +48,7 @@ class UserModel {
       telegramUsername: json['telegram_username'] as String?,
       telegramFirstName: json['telegram_first_name'] as String?,
       telegramLastName: json['telegram_last_name'] as String?,
+      hasPassword: json['has_password'] as bool? ?? true,
     );
   }
 
@@ -64,6 +67,7 @@ class UserModel {
       'telegram_username': telegramUsername,
       'telegram_first_name': telegramFirstName,
       'telegram_last_name': telegramLastName,
+      'has_password': hasPassword,
     };
   }
 }

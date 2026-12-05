@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/env.dart';
 
 class AppColors {
   static Color primary = const Color(0xFF0F6E3B);
@@ -54,8 +55,8 @@ class ApiConstants {
   // static const imageBaseUrl = 'http://localhost:8080';
   // static const imageCdnUrl = 'http://localhost:8080';
   
-  static const baseUrl = 'https://avtovodiy.uz/api';
-  static const imageBaseUrl = 'https://avtovodiy.uz';
+  static const baseUrl = '${AppEnv.host}/api';
+  static const imageBaseUrl = AppEnv.host;
   static const imageCdnUrl = 'https://img.avtovodiy.uz';
   /// Laravel storage link: '/storage'. API /uploads/... qaytarsa, /storage/uploads/... bo'ladi.
   /// 404 bo'lsa: '' qiling. 403 bo'lsa: backend permissions tekshiring.
@@ -68,6 +69,11 @@ class ApiConstants {
   static const elonCreatePriceUrl = '$baseUrl/auth/elon-create-price';
   static const logoutUrl = '$baseUrl/auth/logout';
   static const changePasswordUrl = '$baseUrl/auth/password';
+
+  // Yangi kirish oqimi
+  static const authPhoneUrl = '$baseUrl/auth/phone';
+  static const otpSendUrl = '$baseUrl/auth/otp/send';
+  static const otpVerifyUrl = '$baseUrl/auth/otp/verify';
   static const updateProfileUrl = '$baseUrl/auth/profile';
   static const avatarUploadUrl = '$baseUrl/auth/avatar';
 
