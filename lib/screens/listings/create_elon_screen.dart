@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../widgets/map/location_field.dart';
+import '../map/location_picker_screen.dart';
 import '../../config/routes.dart';
 import '../../models/category_model.dart';
 import '../../models/user_model.dart';
@@ -57,6 +59,7 @@ class _CreateElonScreenState extends State<CreateElonScreen> {
   final _telefonController = TextEditingController();
   final _tavsifController = TextEditingController();
   final _kraskaController = TextEditingController();
+  PickedLocation? _location;
 
   int? _selectedCategoryId;
   List<CategoryModel> _categories = [];
@@ -309,6 +312,12 @@ class _CreateElonScreenState extends State<CreateElonScreen> {
     final tavsif = _tavsifController.text.trim();
     if (tavsif.isNotEmpty) body['tavsif'] = tavsif;
     if (_uploadedImageIds.isNotEmpty) body['image_ids'] = _uploadedImageIds;
+    final location = _location;
+    if (location != null) {
+      body['latitude'] = location.lat;
+      body['longitude'] = location.lng;
+      if (location.address != null) body['location_address'] = location.address;
+    }
 
     final result = await _elonlarService.create(body);
 
@@ -523,6 +532,11 @@ class _CreateElonScreenState extends State<CreateElonScreen> {
                 controller: _shaharController,
                 validator: (v) =>
                     (v == null || v.isEmpty) ? 'Shahar kiriting' : null,
+              ),
+              const SizedBox(height: 12),
+              LocationField(
+                value: _location,
+                onChanged: (loc) => setState(() => _location = loc),
               ),
               const SizedBox(height: 12),
               PhoneField(

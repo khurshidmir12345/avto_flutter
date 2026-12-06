@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../services/analytics_service.dart';
@@ -9,6 +11,7 @@ import 'home/home_screen.dart';
 import 'listings/listings_screen.dart';
 import 'profile/profile_screen.dart';
 import 'chat/chat_list_screen.dart';
+import 'map/map_screen.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key, this.initialTab});
@@ -19,13 +22,39 @@ class MainScreen extends StatefulWidget {
   State<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends State<MainScreen> {
+class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   late int _currentIndex;
   int? _selectedCategoryId;
   int _unreadCount = 0;
   final _chatService = ChatService();
   final _analytics = AnalyticsService();
   bool _isGuest = true;
+  Timer? _unreadTimer;
+
+  static const _tabPages = ['home', 'listings', 'map', 'profile'];
+  static const _titles = ['Asosiy', "E'lonlar", 'Xarita', 'Profil'];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _currentIndex = (widget.initialTab ?? 0).clamp(0, _tabPages.length - 1);
+    _checkAuthStatus().then((_) => _refreshUnread());
+    _unreadTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refreshUnread());
+    _analytics.trackPageView(_tabPages[_currentIndex]);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _unreadTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshUnread();
+  }
 
   void _onCategoryTap(int categoryId) {
     setState(() {
@@ -34,40 +63,20 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
-  Future<void> _loadUnreadCount() async {
+  Future<void> _refreshUnread() async {
     if (_isGuest) return;
-    final list = await _chatService.getConversations();
-    if (mounted) {
-      final total = list.fold<int>(0, (sum, c) => sum + c.unreadCount);
-      setState(() => _unreadCount = total);
-    }
+    final total = await _chatService.getUnreadTotal();
+    if (mounted && total != _unreadCount) setState(() => _unreadCount = total);
   }
 
   Future<void> _checkAuthStatus() async {
     final loggedIn = await isLoggedIn();
-    if (mounted) {
-      setState(() => _isGuest = !loggedIn);
-    }
+    if (mounted) setState(() => _isGuest = !loggedIn);
   }
-
-  static const _tabPages = ['home', 'listings', 'chat', 'profile'];
-
-  @override
-  void initState() {
-    super.initState();
-    _currentIndex = widget.initialTab ?? 0;
-    _checkAuthStatus().then((_) {
-      if (!_isGuest) _loadUnreadCount();
-    });
-    _analytics.trackPageView(_tabPages[_currentIndex]);
-  }
-
-  final _titles = const ['Asosiy', "E'lonlar", 'Yozishmalar', 'Profil'];
 
   Future<void> _onTabTap(int index) async {
-    if ((index == 2 || index == 3) && _isGuest) {
-      final tabName = index == 2 ? 'Yozishmalar' : 'Profil';
-      await requireAuth(context, message: '$tabName uchun avval ro\'yxatdan o\'ting.');
+    if (index == 3 && _isGuest) {
+      await requireAuth(context, message: 'Profil uchun avval ro\'yxatdan o\'ting.');
       await _checkAuthStatus();
       if (_isGuest) return;
     }
@@ -77,7 +86,21 @@ class _MainScreenState extends State<MainScreen> {
       if (index != 1) _selectedCategoryId = null;
     });
     _analytics.trackPageView(_tabPages[index]);
-    if (index == 2) _loadUnreadCount();
+  }
+
+  Future<void> _openChats() async {
+    if (_isGuest) {
+      await requireAuth(context, message: 'Yozishmalar uchun avval ro\'yxatdan o\'ting.');
+      await _checkAuthStatus();
+      if (_isGuest) return;
+    }
+    if (!mounted) return;
+    _analytics.trackPageView('chat');
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ChatListScreen(onRefresh: _refreshUnread)),
+    );
+    _refreshUnread();
   }
 
   @override
@@ -86,19 +109,24 @@ class _MainScreenState extends State<MainScreen> {
       appBar: AppBar(
         title: Text(_titles[_currentIndex]),
         automaticallyImplyLeading: false,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              tooltip: 'Yozishmalar',
+              onPressed: _openChats,
+              icon: _buildChatIcon(),
+            ),
+          ),
+        ],
       ),
       body: IndexedStack(
         index: _currentIndex,
         children: [
           HomeScreen(onCategoryTap: _onCategoryTap),
           ListingsScreen(categoryId: _selectedCategoryId),
-          _isGuest
-              ? _buildGuestPlaceholder(
-                  icon: PhosphorIconsRegular.chatCircle,
-                  title: 'Yozishmalar',
-                  description: "Xabar yozish uchun avval ro'yxatdan o'ting",
-                )
-              : ChatListScreen(onRefresh: _loadUnreadCount, embeddedInTab: true),
+          // Xarita faqat birinchi ochilganda yaratiladi (MapKit yengil ishga tushsin)
+          _currentIndex == 2 || _mapOpened ? _buildMap() : const SizedBox.shrink(),
           _isGuest
               ? _buildGuestPlaceholder(
                   icon: PhosphorIconsRegular.userCircle,
@@ -122,10 +150,10 @@ class _MainScreenState extends State<MainScreen> {
             activeIcon: PhosphorIcon(PhosphorIconsFill.car, size: 24),
             label: "E'lonlar",
           ),
-          BottomNavigationBarItem(
-            icon: _buildChatIcon(active: false),
-            activeIcon: _buildChatIcon(active: true),
-            label: 'Chat',
+          const BottomNavigationBarItem(
+            icon: PhosphorIcon(PhosphorIconsRegular.mapTrifold, size: 24),
+            activeIcon: PhosphorIcon(PhosphorIconsFill.mapTrifold, size: 24),
+            label: 'Xarita',
           ),
           BottomNavigationBarItem(
             icon: _isGuest
@@ -139,6 +167,14 @@ class _MainScreenState extends State<MainScreen> {
         ],
       ),
     );
+  }
+
+  bool _mapOpened = false;
+  Widget? _mapWidget;
+
+  Widget _buildMap() {
+    _mapOpened = true;
+    return _mapWidget ??= const MapScreen();
   }
 
   Widget _buildGuestPlaceholder({
@@ -201,32 +237,26 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  Widget _buildChatIcon({required bool active}) {
+  Widget _buildChatIcon() {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        PhosphorIcon(
-          active ? PhosphorIconsFill.chatCircle : PhosphorIconsRegular.chatCircle,
-          size: 24,
-        ),
+        const PhosphorIcon(PhosphorIconsRegular.chatCircleDots, size: 26),
         if (_unreadCount > 0)
           Positioned(
-            top: -4,
-            right: -4,
+            top: -5,
+            right: -7,
             child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: const BoxDecoration(
-                color: Colors.red,
-                shape: BoxShape.circle,
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.error,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Theme.of(context).appBarTheme.backgroundColor ?? Colors.white, width: 1.5),
               ),
               constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
               child: Text(
                 _unreadCount > 99 ? '99+' : '$_unreadCount',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
                 textAlign: TextAlign.center,
               ),
             ),

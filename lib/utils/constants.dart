@@ -84,6 +84,7 @@ class ApiConstants {
   static const imagesSaveUrl = '$baseUrl/images/save';
   static String imageDeleteUrl(int imageId) => '$baseUrl/images/$imageId';
   static String elonlarDetail(int id) => '$baseUrl/elonlar/$id';
+  static const elonlarMapUrl = '$baseUrl/elonlar/map';
   static String elonlarImages(int id) => '$baseUrl/elonlar/$id/images';
   static String elonlarImageDelete(int elonId, int imageId) =>
       '$baseUrl/elonlar/$elonId/images/$imageId';

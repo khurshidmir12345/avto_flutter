@@ -1,99 +1,260 @@
+import 'dart:async';
 import 'dart:io';
-import 'package:just_audio/just_audio.dart' as ja;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:record/record.dart';
-import '../../models/conversation_model.dart';
+
+import '../../models/chat_elon_model.dart';
 import '../../models/conversation_message_model.dart';
-import '../../services/api_service.dart';
+import '../../models/conversation_model.dart';
 import '../../services/chat_service.dart';
-import '../../services/media_cache_service.dart';
-import '../../services/storage_service.dart';
 import '../../services/moderation_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/auth_network_image.dart';
 import '../../widgets/full_screen_image_viewer.dart';
 import '../../widgets/report_bottom_sheet.dart';
+import '../listings/elon_detail_screen.dart';
+import 'widgets/chat_elon_card.dart';
+import 'widgets/voice_message_player.dart';
 
-/// Chat oynasi — matn, rasm, ovozli xabar. Telegram uslubi.
+/// Chat oynasi — matn, rasm, ovozli xabar.
+/// E'londan ochilsa ([elon]) birinchi xabarga o'sha e'lon biriktiriladi —
+/// sotuvchi qaysi e'lon haqida so'ralayotganini ko'radi.
 class ChatDetailScreen extends StatefulWidget {
   const ChatDetailScreen({
     super.key,
     required this.conversationId,
     required this.otherUser,
+    this.elon,
   });
 
   final int conversationId;
   final ChatUserModel otherUser;
+  final ChatElonModel? elon;
 
   @override
   State<ChatDetailScreen> createState() => _ChatDetailScreenState();
 }
 
-class _ChatDetailScreenState extends State<ChatDetailScreen> {
+class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBindingObserver {
+  static const _pageSize = 30;
+  static const _pollInterval = Duration(seconds: 4);
+  static const _quickReplies = [
+    'Assalomu alaykum! Mashina hali sotilmadimi?',
+    'Narxida kelishsa bo\'ladimi?',
+    'Mashinani qayerda ko\'rsa bo\'ladi?',
+    'Kraska va ta\'mir bo\'yicha ma\'lumot bera olasizmi?',
+  ];
+
   final _chatService = ChatService();
-  final _apiService = ApiService();
   final _textController = TextEditingController();
   final _scrollController = ScrollController();
+  final _recorder = AudioRecorder();
 
+  /// Eng yangisi birinchi (ro'yxat teskari chiziladi).
   List<ConversationMessageModel> _messages = [];
   int? _currentUserId;
   bool _loading = true;
+  bool _loadError = false;
   bool _sending = false;
   bool _recording = false;
   bool _isBlocked = false;
-  final _recorder = AudioRecorder();
+  bool _hasMore = true;
+  bool _loadingMore = false;
+  int _page = 1;
+  Timer? _pollTimer;
+  ChatElonModel? _pendingElon;
 
   @override
   void initState() {
     super.initState();
+    _pendingElon = widget.elon;
+    WidgetsBinding.instance.addObserver(this);
     _textController.addListener(_onTextChanged);
+    _scrollController.addListener(_onScroll);
     _loadCurrentUser();
     _load();
+    _startPolling();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer?.cancel();
+    _textController.removeListener(_onTextChanged);
+    _textController.dispose();
+    _scrollController.dispose();
+    _recorder.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _poll();
+      _startPolling();
+    } else if (state == AppLifecycleState.paused) {
+      _pollTimer?.cancel();
+    }
   }
 
   void _onTextChanged() => setState(() {});
 
   Future<void> _loadCurrentUser() async {
-    final user = await _apiService.getCurrentUser();
-    if (mounted) setState(() => _currentUserId = user?.id);
+    final id = await currentUserId();
+    if (mounted) setState(() => _currentUserId = id);
   }
 
-  @override
-  void dispose() {
-    _textController.removeListener(_onTextChanged);
-    _textController.dispose();
-    _scrollController.dispose();
-    super.dispose();
-  }
+  // ------------------------------------------------------------- yuklash
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final list = await _chatService.getMessages(widget.conversationId);
-    if (mounted) {
-      setState(() {
-        _messages = list.reversed.toList();
-        _loading = false;
-      });
-      _scrollToBottom();
+    setState(() {
+      _loading = true;
+      _loadError = false;
+    });
+    final list = await _chatService.getMessages(widget.conversationId, perPage: _pageSize);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _loadError = list == null;
+      if (list != null) {
+        _messages = list;
+        _page = 1;
+        _hasMore = list.length >= _pageSize;
+      }
+    });
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(_pollInterval, (_) => _poll());
+  }
+
+  /// Yangi xabarlar va o'qildi belgilarini olib keladi.
+  Future<void> _poll() async {
+    if (_loading || !mounted) return;
+    final fresh = await _chatService.getMessages(widget.conversationId, perPage: _pageSize);
+    if (fresh == null || !mounted) return;
+    _merge(fresh);
+  }
+
+  void _merge(List<ConversationMessageModel> incoming) {
+    final byId = {for (final m in _messages) m.id: m};
+    var changed = false;
+    for (final m in incoming) {
+      final old = byId[m.id];
+      if (old == null || old.readAt != m.readAt) {
+        byId[m.id] = m;
+        changed = true;
+      }
     }
+    if (!changed) return;
+    setState(() {
+      _messages = byId.values.toList()..sort((a, b) => b.id.compareTo(a.id));
+    });
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    // Teskari ro'yxat: yuqoriga (eski xabarlar) surilganda maxScrollExtent tomon boradi
+    if (pos.pixels > pos.maxScrollExtent - 300) _loadMore();
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore || _loading) return;
+    setState(() => _loadingMore = true);
+    final next = await _chatService.getMessages(widget.conversationId, page: _page + 1, perPage: _pageSize);
+    if (!mounted) return;
+    setState(() {
+      _loadingMore = false;
+      if (next == null) return;
+      _page++;
+      _hasMore = next.length >= _pageSize;
+    });
+    if (next != null) _merge(next);
   }
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        );
+        _scrollController.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
       }
     });
   }
+
+  // ------------------------------------------------------------ yuborish
+
+  void _onSent(({bool success, ConversationMessageModel? message}) result, {String? restoreText, String? errorText}) {
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (result.success && result.message != null) {
+      setState(() {
+        _pendingElon = null; // e'lon birinchi xabarga biriktirildi
+        _messages = [result.message!, ..._messages.where((m) => m.id != result.message!.id)];
+      });
+      _scrollToBottom();
+    } else {
+      if (restoreText != null && _textController.text.isEmpty) _textController.text = restoreText;
+      showSnackBar(context, errorText ?? 'Xabar yuborilmadi', isError: true);
+    }
+  }
+
+  Future<void> _sendText([String? quick]) async {
+    final text = (quick ?? _textController.text).trim();
+    if (text.isEmpty || _sending) return;
+
+    if (quick == null) _textController.clear();
+    setState(() => _sending = true);
+    final result = await _chatService.sendText(widget.conversationId, text, elonId: _pendingElon?.id);
+    _onSent(result, restoreText: quick == null ? text : null);
+  }
+
+  Future<void> _pickAndSendImage() async {
+    if (_sending) return;
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    if (picked == null) return;
+
+    setState(() => _sending = true);
+    final result = await _chatService.sendImage(widget.conversationId, picked.path, elonId: _pendingElon?.id);
+    _onSent(result, errorText: 'Rasm yuborilmadi');
+  }
+
+  Future<void> _toggleRecording() async {
+    if (_sending) return;
+
+    if (!await _recorder.hasPermission()) {
+      if (mounted) showSnackBar(context, 'Mikrofon ruxsati kerak', isError: true);
+      return;
+    }
+
+    if (_recording) {
+      final path = await _recorder.stop();
+      if (mounted) setState(() => _recording = false);
+      if (path == null || !mounted) return;
+
+      setState(() => _sending = true);
+      final result = await _chatService.sendVoice(widget.conversationId, path, elonId: _pendingElon?.id);
+      _onSent(result, errorText: 'Ovozli xabar yuborilmadi');
+      try {
+        final file = File(path);
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    } else {
+      final dir = await getTemporaryDirectory();
+      final path = '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, sampleRate: 44100), path: path);
+      if (mounted) setState(() => _recording = true);
+    }
+  }
+
+  // ------------------------------------------------------------ moderatsiya
 
   void _handleChatMenuAction(String action) {
     switch (action) {
@@ -104,10 +265,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
           reportableId: widget.otherUser.id,
           title: 'Foydalanuvchiga shikoyat',
         );
-        break;
       case 'block':
         _isBlocked ? _unblockUser() : _blockUser();
-        break;
     }
   }
 
@@ -120,10 +279,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
           '"${widget.otherUser.name}" ni bloklaysizmi?\n\nBloklangan foydalanuvchiga xabar yubora olmaysiz.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Bekor qilish'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Bekor qilish')),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
@@ -132,159 +288,33 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         ],
       ),
     );
-
     if (confirmed != true || !mounted) return;
 
     final result = await ModerationService().blockUser(widget.otherUser.id);
     if (!mounted) return;
-
-    if (result.success) {
-      setState(() => _isBlocked = true);
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(result.message),
-        backgroundColor: result.success ? AppColors.success : AppColors.error,
-      ),
-    );
+    if (result.success) setState(() => _isBlocked = true);
+    showSnackBar(context, result.message, isError: !result.success);
   }
 
   Future<void> _unblockUser() async {
     final result = await ModerationService().unblockUser(widget.otherUser.id);
     if (!mounted) return;
-
-    if (result.success) {
-      setState(() => _isBlocked = false);
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(result.message),
-        backgroundColor: result.success ? AppColors.success : AppColors.error,
-      ),
-    );
+    if (result.success) setState(() => _isBlocked = false);
+    showSnackBar(context, result.message, isError: !result.success);
   }
 
-  Future<void> _sendText() async {
-    final text = _textController.text.trim();
-    if (text.isEmpty || _sending) return;
-
-    _textController.clear();
-    setState(() => _sending = true);
-
-    final result = await _chatService.sendText(widget.conversationId, text);
-
-    if (mounted) {
-      setState(() => _sending = false);
-      if (result.success && result.message != null) {
-        setState(() => _messages.add(result.message!));
-        _scrollToBottom();
-      } else {
-        showSnackBar(context, 'Xabar yuborilmadi', isError: true);
-      }
-    }
+  void _openElon(ChatElonModel elon) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ElonDetailScreen(elonId: elon.id)));
   }
 
-  Future<void> _pickAndSendImage() async {
-    if (_sending) return;
-
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 85,
-    );
-    if (picked == null) return;
-
-    setState(() => _sending = true);
-    final result = await _chatService.sendImage(widget.conversationId, picked.path);
-
-    if (mounted) {
-      setState(() => _sending = false);
-      if (result.success && result.message != null) {
-        setState(() => _messages.add(result.message!));
-        _scrollToBottom();
-      } else {
-        showSnackBar(context, 'Rasm yuborilmadi', isError: true);
-      }
-    }
-  }
-
-  Future<void> _toggleRecording() async {
-    if (_sending) return;
-
-    final hasPermission = await _recorder.hasPermission();
-    if (!hasPermission) {
-      if (mounted) showSnackBar(context, 'Mikrofon ruxsati kerak', isError: true);
-      return;
-    }
-
-    if (_recording) {
-      final path = await _recorder.stop();
-      if (path != null && mounted) {
-        setState(() => _sending = true);
-        final result = await _chatService.sendVoice(widget.conversationId, path);
-        if (mounted) {
-          setState(() => _sending = false);
-          if (result.success && result.message != null) {
-            setState(() => _messages.add(result.message!));
-            _scrollToBottom();
-          }
-        }
-        try {
-          final file = File(path);
-          if (await file.exists()) await file.delete();
-        } catch (_) {}
-      }
-      setState(() => _recording = false);
-    } else {
-      final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-      await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, sampleRate: 44100), path: path);
-      if (mounted) setState(() => _recording = true);
-    }
-  }
+  // ------------------------------------------------------------------- UI
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: AppColors.primaryLight.withValues(alpha: 0.3),
-              backgroundImage: widget.otherUser.avatarUrl != null && widget.otherUser.avatarUrl!.isNotEmpty
-                  ? CachedNetworkImageProvider(widget.otherUser.avatarUrl!)
-                  : null,
-              child: widget.otherUser.avatarUrl == null || widget.otherUser.avatarUrl!.isEmpty
-                  ? Text(
-                      widget.otherUser.name.isNotEmpty ? widget.otherUser.name[0].toUpperCase() : '?',
-                      style: TextStyle(color: AppColors.primary, fontSize: 14),
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.otherUser.name,
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                  Text(
-                    formatPhone(widget.otherUser.phone),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        titleSpacing: 0,
+        title: _buildTitle(),
         actions: [
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
@@ -317,39 +347,161 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       ),
       body: Column(
         children: [
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _messages.isEmpty
-                    ? Center(
-                        child: Text(
-                          'Xabar yuborishni boshlang',
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      )
-                    : ListView.builder(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.all(12),
-                        itemCount: _messages.length,
-                        itemBuilder: (_, i) => _messageBubble(_messages[i], _currentUserId ?? 0),
-                      ),
-          ),
-          _isBlocked ? _buildBlockedBanner() : _buildInputBar(),
+          Expanded(child: _buildMessages()),
+          if (_isBlocked) _buildBlockedBanner() else ...[
+            if (_pendingElon != null) _buildPendingElon(_pendingElon!),
+            _buildInputBar(),
+          ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildTitle() {
+    final user = widget.otherUser;
+    final theme = Theme.of(context);
+    final hasAvatar = user.avatarUrl != null && user.avatarUrl!.isNotEmpty;
+    return Row(
+      children: [
+        CircleAvatar(
+          radius: 18,
+          backgroundColor: AppColors.primaryLight.withValues(alpha: 0.3),
+          backgroundImage: hasAvatar ? CachedNetworkImageProvider(user.avatarUrl!) : null,
+          child: hasAvatar
+              ? null
+              : Text(
+                  user.name.isNotEmpty ? user.name[0].toUpperCase() : '?',
+                  style: TextStyle(color: AppColors.primary, fontSize: 14),
+                ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                user.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 16, color: theme.colorScheme.onSurface),
+              ),
+              Text(
+                formatPhone(user.phone),
+                style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMessages() {
+    final theme = Theme.of(context);
+    if (_loading) return const Center(child: CircularProgressIndicator());
+
+    if (_loadError && _messages.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Xabarlarni yuklab bo\'lmadi', style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Qayta urinish'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_messages.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PhosphorIcon(PhosphorIconsDuotone.chatsCircle, size: 64, color: AppColors.primary),
+              const SizedBox(height: 12),
+              Text(
+                _pendingElon != null ? 'Sotuvchiga e\'lon haqida yozing' : 'Xabar yuborishni boshlang',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final entries = _buildEntries();
+    return ListView.builder(
+      controller: _scrollController,
+      reverse: true,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      itemCount: entries.length + (_hasMore ? 1 : 0),
+      itemBuilder: (_, i) {
+        if (i == entries.length) {
+          return const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+          );
+        }
+        final e = entries[i];
+        return e.message != null ? _messageBubble(e.message!) : _dateSeparator(e.date!);
+      },
+    );
+  }
+
+  /// Xabarlar orasiga kun ajratgichlari (teskari tartibda).
+  List<_Entry> _buildEntries() {
+    final out = <_Entry>[];
+    for (var i = 0; i < _messages.length; i++) {
+      final m = _messages[i];
+      out.add(_Entry.message(m));
+      final day = _day(m.createdAt);
+      final olderDay = i + 1 < _messages.length ? _day(_messages[i + 1].createdAt) : null;
+      if (day != null && day != olderDay) out.add(_Entry.date(day));
+    }
+    return out;
+  }
+
+  DateTime? _day(String? iso) {
+    final t = parseServerTime(iso);
+    return t == null ? null : DateTime(t.year, t.month, t.day);
+  }
+
+  Widget _dateSeparator(DateTime day) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    const months = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
+    final diff = today.difference(day).inDays;
+    final label = diff == 0
+        ? 'Bugun'
+        : diff == 1
+            ? 'Kecha'
+            : '${day.day}-${months[day.month - 1]}${day.year != now.year ? ' ${day.year}' : ''}';
+
+    final theme = Theme.of(context);
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.8),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(label, style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
       ),
     );
   }
 
   Widget _buildBlockedBanner() {
     return Container(
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 12,
-        bottom: 12 + MediaQuery.of(context).padding.bottom,
-      ),
+      padding: EdgeInsets.only(left: 16, right: 16, top: 12, bottom: 12 + MediaQuery.of(context).padding.bottom),
       decoration: BoxDecoration(
         color: AppColors.error.withValues(alpha: 0.08),
         border: Border(top: BorderSide(color: AppColors.error.withValues(alpha: 0.2))),
@@ -358,12 +510,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         children: [
           Icon(Icons.block, color: AppColors.error, size: 20),
           const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Bu foydalanuvchi bloklangan',
-              style: TextStyle(color: AppColors.error, fontSize: 14),
-            ),
-          ),
+          Expanded(child: Text('Bu foydalanuvchi bloklangan', style: TextStyle(color: AppColors.error, fontSize: 14))),
           TextButton(
             onPressed: _unblockUser,
             child: Text('Blokdan chiqarish', style: TextStyle(color: AppColors.primary)),
@@ -373,39 +520,97 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     );
   }
 
-  Widget _messageBubble(ConversationMessageModel msg, int currentUserId) {
-    final isMe = msg.senderId == currentUserId;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final otherBubbleColor = isDark ? Colors.grey.shade700 : Colors.grey.shade200;
-
-    return Align(
-      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
-        decoration: BoxDecoration(
-          color: isMe ? AppColors.primary : otherBubbleColor,
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(16),
-            topRight: const Radius.circular(16),
-            bottomLeft: Radius.circular(isMe ? 16 : 4),
-            bottomRight: Radius.circular(isMe ? 4 : 16),
+  /// Kiritish maydoni ustida: "Shu e'lon haqida yozyapsiz" + tezkor savollar.
+  Widget _buildPendingElon(ChatElonModel elon) {
+    final theme = Theme.of(context);
+    return Container(
+      color: theme.colorScheme.surface,
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(width: 3, height: 44, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Expanded(child: ChatElonCard(elon: elon, label: 'Shu e\'lon haqida', compact: true, onTap: () => _openElon(elon))),
+              IconButton(
+                tooltip: 'Olib tashlash',
+                icon: const Icon(Icons.close, size: 20),
+                onPressed: () => setState(() => _pendingElon = null),
+              ),
+            ],
           ),
-        ),
-        child: _buildMessageContent(msg, isMe),
+          if (_messages.isEmpty)
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(top: 4, right: 8),
+                itemCount: _quickReplies.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, i) => ActionChip(
+                  label: Text(_quickReplies[i], style: const TextStyle(fontSize: 12.5)),
+                  onPressed: _sending ? null : () => _sendText(_quickReplies[i]),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
+                  backgroundColor: AppColors.primary.withValues(alpha: 0.06),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
 
+  Widget _messageBubble(ConversationMessageModel msg) {
+    final isMe = msg.senderId == (_currentUserId ?? 0);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final otherBubbleColor = isDark ? Colors.grey.shade800 : Colors.grey.shade200;
+
+    return Align(
+      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: GestureDetector(
+        onLongPress: msg.isText && (msg.body ?? '').isNotEmpty ? () => _copy(msg.body!) : null,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+          decoration: BoxDecoration(
+            color: isMe ? AppColors.primary : otherBubbleColor,
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(16),
+              topRight: const Radius.circular(16),
+              bottomLeft: Radius.circular(isMe ? 16 : 4),
+              bottomRight: Radius.circular(isMe ? 4 : 16),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (msg.elon != null) ...[
+                ChatElonCard(elon: msg.elon!, onDark: isMe, onTap: () => _openElon(msg.elon!)),
+                const SizedBox(height: 6),
+              ],
+              _buildMessageContent(msg, isMe),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _copy(String text) {
+    Clipboard.setData(ClipboardData(text: text));
+    showSnackBar(context, 'Nusxalandi');
+  }
+
   String _fmtMsgTime(String? iso) {
-    if (iso == null) return '';
-    try {
-      final dt = DateTime.parse(iso);
-      return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-    } catch (_) {
-      return '';
-    }
+    final t = parseServerTime(iso);
+    if (t == null) return '';
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   }
 
   Widget _buildTimeRow(String time, bool isMe, bool readAt, Color fgSec) {
@@ -429,7 +634,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   Widget _buildMessageContent(ConversationMessageModel msg, bool isMe) {
     final fg = isMe ? Colors.white : Theme.of(context).colorScheme.onSurface;
     final fgSec = fg.withValues(alpha: 0.6);
-    final time = _fmtMsgTime(msg.createdAt);
+    final timeRow = Align(
+      alignment: Alignment.bottomRight,
+      child: _buildTimeRow(_fmtMsgTime(msg.createdAt), isMe, msg.readAt, fgSec),
+    );
 
     if (msg.isImage && msg.mediaUrl != null) {
       return Column(
@@ -441,8 +649,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
               borderRadius: BorderRadius.circular(8),
               child: AuthNetworkImage(
                 url: msg.mediaUrl!,
-                width: 200,
-                height: 200,
+                width: 220,
+                height: 220,
                 fit: BoxFit.cover,
                 errorWidget: PhosphorIcon(PhosphorIconsRegular.imageBroken, size: 48),
               ),
@@ -453,10 +661,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
             Text(msg.body!, style: TextStyle(color: fg)),
           ],
           const SizedBox(height: 2),
-          Align(
-            alignment: Alignment.bottomRight,
-            child: _buildTimeRow(time, isMe, msg.readAt, fgSec),
-          ),
+          timeRow,
         ],
       );
     }
@@ -465,16 +670,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _VoiceMessagePlayer(
-            url: msg.mediaUrl!,
-            isMe: isMe,
-            foregroundColor: fg,
-            createdAt: null,
-          ),
-          Align(
-            alignment: Alignment.bottomRight,
-            child: _buildTimeRow(_fmtMsgTime(msg.createdAt), isMe, msg.readAt, fgSec),
-          ),
+          VoiceMessagePlayer(url: msg.mediaUrl!, isMe: isMe, foregroundColor: fg),
+          timeRow,
         ],
       );
     }
@@ -484,10 +681,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       children: [
         Text(msg.body ?? '', style: TextStyle(color: fg, fontSize: 15.5)),
         const SizedBox(height: 2),
-        Align(
-          alignment: Alignment.bottomRight,
-          child: _buildTimeRow(time, isMe, msg.readAt, fgSec),
-        ),
+        timeRow,
       ],
     );
   }
@@ -499,20 +693,11 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     final fieldColor = isDark ? Colors.grey.shade800 : Colors.grey.shade100;
 
     return Container(
-      padding: EdgeInsets.only(
-        left: 12,
-        right: 12,
-        top: 8,
-        bottom: 8 + MediaQuery.of(context).padding.bottom,
-      ),
+      padding: EdgeInsets.only(left: 12, right: 12, top: 8, bottom: 8 + MediaQuery.of(context).padding.bottom),
       decoration: BoxDecoration(
         color: barColor,
         boxShadow: [
-          BoxShadow(
-            color: isDark ? Colors.black45 : Colors.black12,
-            blurRadius: 4,
-            offset: const Offset(0, -2),
-          ),
+          BoxShadow(color: isDark ? Colors.black45 : Colors.black12, blurRadius: 4, offset: const Offset(0, -2)),
         ],
       ),
       child: Row(
@@ -520,34 +705,49 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         children: [
           _buildCircleButton(
             icon: PhosphorIconsRegular.paperclip,
-            onPressed: _sending ? null : _pickAndSendImage,
+            onPressed: _sending || _recording ? null : _pickAndSendImage,
             tooltip: 'Rasm',
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: TextField(
-              controller: _textController,
-              decoration: InputDecoration(
-                hintText: 'Xabar',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: fieldColor,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
-              maxLines: 4,
-              minLines: 1,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => _sendText(),
-            ),
+            child: _recording
+                ? Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.fiber_manual_record, color: AppColors.error, size: 14),
+                        const SizedBox(width: 8),
+                        Text('Yozilmoqda... yuborish uchun ■ ni bosing',
+                            style: TextStyle(color: AppColors.error, fontSize: 13)),
+                      ],
+                    ),
+                  )
+                : TextField(
+                    controller: _textController,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: 'Xabar',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                      filled: true,
+                      fillColor: fieldColor,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    ),
+                    maxLines: 4,
+                    minLines: 1,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _sendText(),
+                  ),
           ),
           const SizedBox(width: 8),
           if (hasText)
             _buildCircleButton(
               icon: PhosphorIconsRegular.paperPlaneRight,
-              onPressed: _sending ? null : _sendText,
+              onPressed: _sending ? null : () => _sendText(),
               tooltip: 'Yuborish',
               isPrimary: true,
               loading: _sending,
@@ -556,8 +756,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
             _buildCircleButton(
               icon: _recording ? PhosphorIconsRegular.stop : PhosphorIconsRegular.microphone,
               onPressed: _sending ? null : _toggleRecording,
-              tooltip: _recording ? 'To\'xtatish' : 'Ovozli xabar',
+              tooltip: _recording ? 'To\'xtatish va yuborish' : 'Ovozli xabar',
               isRecording: _recording,
+              loading: _sending,
             ),
         ],
       ),
@@ -575,263 +776,55 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final defaultBg = isDark ? Colors.grey.shade700 : Colors.grey.shade200;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(24),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: isRecording
-                ? AppColors.error.withValues(alpha: 0.15)
-                : isPrimary
-                    ? AppColors.primary
-                    : defaultBg,
-            shape: BoxShape.circle,
-          ),
-          child: loading
-              ? const Center(
-                  child: SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(24),
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: isRecording
+                  ? AppColors.error.withValues(alpha: 0.15)
+                  : isPrimary
+                      ? AppColors.primary
+                      : defaultBg,
+              shape: BoxShape.circle,
+            ),
+            child: loading
+                ? Center(
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: isPrimary ? Colors.white : AppColors.primary,
+                      ),
+                    ),
+                  )
+                : PhosphorIcon(
+                    icon,
+                    size: 22,
+                    color: isRecording
+                        ? AppColors.error
+                        : isPrimary
+                            ? Colors.white
+                            : Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
-                )
-              : PhosphorIcon(
-                  icon,
-                  size: 22,
-                  color: isPrimary || isRecording
-                      ? (isRecording ? AppColors.error : Colors.white)
-                      : Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _VoiceMessagePlayer extends StatefulWidget {
-  const _VoiceMessagePlayer({
-    required this.url,
-    required this.isMe,
-    required this.foregroundColor,
-    this.createdAt,
-  });
+class _Entry {
+  _Entry.message(this.message) : date = null;
+  _Entry.date(this.date) : message = null;
 
-  final String url;
-  final bool isMe;
-  final Color foregroundColor;
-  final String? createdAt;
-
-  @override
-  State<_VoiceMessagePlayer> createState() => _VoiceMessagePlayerState();
-}
-
-class _VoiceMessagePlayerState extends State<_VoiceMessagePlayer> {
-  late final ja.AudioPlayer _player;
-  String? _cachedPath;
-  bool _loading = false;
-  bool _error = false;
-  bool _sourceSet = false;
-  Duration _duration = Duration.zero;
-  Duration _position = Duration.zero;
-
-  String _fmt(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
-
-  String _fmtCreatedAt(String? iso) {
-    if (iso == null) return '';
-    try {
-      final dt = DateTime.parse(iso);
-      return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-    } catch (_) {
-      return '';
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _player = ja.AudioPlayer();
-    _player.positionStream.listen((p) {
-      if (mounted) setState(() => _position = p);
-    });
-    _player.durationStream.listen((d) {
-      if (mounted && d != null) setState(() => _duration = d);
-    });
-    _player.playerStateStream.listen((state) {
-      if (!mounted) return;
-      if (state.processingState == ja.ProcessingState.completed) {
-        _player.seek(Duration.zero);
-        _player.pause();
-        setState(() => _position = Duration.zero);
-      }
-    });
-  }
-
-  Future<void> _prepareSource() async {
-    if (_sourceSet) return;
-    setState(() { _loading = true; _error = false; });
-
-    try {
-      // 1) Avval cache ga yuklab ko'rish
-      final cached = await MediaCacheService.instance.getCachedPath(
-        widget.url,
-        forceExtension: 'm4a',
-      );
-
-      if (!mounted) return;
-
-      if (cached != null) {
-        _cachedPath = cached;
-        final file = File(cached);
-        if (await file.exists() && await file.length() > 0) {
-          try {
-            await _player.setFilePath(cached);
-            _sourceSet = true;
-            setState(() => _loading = false);
-            return;
-          } catch (_) {
-            // Fayl player da ochilmadi, URL orqali harakat qilamiz
-          }
-        }
-      }
-
-      // 2) Cache ishlamadi — URL orqali to'g'ridan-to'g'ri stream
-      if (widget.url.contains('/api/chat/media/')) {
-        final token = await StorageService.getToken();
-        await _player.setAudioSource(
-          ja.AudioSource.uri(
-            Uri.parse(widget.url),
-            headers: {if (token != null) 'Authorization': 'Bearer $token'},
-          ),
-        );
-      } else {
-        await _player.setUrl(widget.url);
-      }
-      _sourceSet = true;
-      if (mounted) setState(() => _loading = false);
-    } catch (e) {
-      // VoicePlayer error silently handled
-      if (mounted) setState(() { _loading = false; _error = true; });
-    }
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  Future<void> _togglePlay() async {
-    if (_loading) return;
-
-    if (_player.playing) {
-      await _player.pause();
-      return;
-    }
-
-    if (!_sourceSet) {
-      await _prepareSource();
-      if (_error || !_sourceSet) return;
-    }
-
-    await _player.play();
-  }
-
-  void _onSeek(double value) {
-    _player.seek(Duration(milliseconds: value.toInt()));
-  }
-
-  Future<void> _retry() async {
-    _sourceSet = false;
-    _cachedPath = null;
-    await _prepareSource();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = widget.foregroundColor;
-    final fgSec = fg.withValues(alpha: 0.7);
-    final totalMs = _duration.inMilliseconds.toDouble();
-    final posMs = _position.inMilliseconds.toDouble().clamp(0.0, totalMs > 0 ? totalMs : 1.0);
-    final isPlaying = _player.playing;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          GestureDetector(
-            onTap: _loading ? null : (_error ? _retry : _togglePlay),
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: _error ? AppColors.error.withValues(alpha: 0.2) : fg.withValues(alpha: 0.2),
-                shape: BoxShape.circle,
-              ),
-              child: _loading
-                  ? Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: fg)))
-                  : _error
-                      ? PhosphorIcon(PhosphorIconsRegular.arrowClockwise, color: AppColors.error, size: 20)
-                      : PhosphorIcon(
-                          isPlaying ? PhosphorIconsFill.pause : PhosphorIconsFill.play,
-                          color: fg,
-                          size: 22,
-                        ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: 20,
-                  child: SliderTheme(
-                    data: SliderThemeData(
-                      trackHeight: 3,
-                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                      activeTrackColor: fg,
-                      inactiveTrackColor: fg.withValues(alpha: 0.25),
-                      thumbColor: fg,
-                      overlayColor: fg.withValues(alpha: 0.1),
-                    ),
-                    child: Slider(
-                      value: posMs,
-                      max: totalMs > 0 ? totalMs : 1,
-                      onChanged: totalMs > 0 ? _onSeek : null,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        isPlaying || _position > Duration.zero ? _fmt(_position) : (_duration > Duration.zero ? _fmt(_duration) : '0:00'),
-                        style: TextStyle(fontSize: 11, color: fgSec),
-                      ),
-                      if (_duration > Duration.zero) ...[
-                        Text(' / ', style: TextStyle(fontSize: 11, color: fgSec)),
-                        Text(_fmt(_duration), style: TextStyle(fontSize: 11, color: fgSec)),
-                      ],
-                      const Spacer(),
-                      if (widget.createdAt != null)
-                        Text(_fmtCreatedAt(widget.createdAt), style: TextStyle(fontSize: 10, color: fgSec)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  final ConversationMessageModel? message;
+  final DateTime? date;
 }

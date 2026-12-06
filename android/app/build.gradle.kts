@@ -29,7 +29,7 @@ android {
 
     defaultConfig {
         applicationId = "uz.avtovodiy.app"
-        minSdk = 24
+        minSdk = 26 // Yandex MapKit talabi
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

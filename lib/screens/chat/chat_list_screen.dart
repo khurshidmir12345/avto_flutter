@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../models/conversation_model.dart';
+import '../../utils/helpers.dart';
 import '../../services/chat_service.dart';
 import '../../services/moderation_service.dart';
 import '../../utils/constants.dart';
@@ -25,15 +26,20 @@ class _ChatListScreenState extends State<ChatListScreen> {
   final _chatService = ChatService();
   List<ConversationModel> _list = [];
   bool _loading = true;
+  int? _myId;
 
   @override
   void initState() {
     super.initState();
     _load();
+    currentUserId().then((id) {
+      if (mounted) setState(() => _myId = id);
+    });
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    // Birinchi marta — to'liq yuklash; keyin ro'yxat ko'rinib turgan holda yangilanadi
+    if (_list.isEmpty) setState(() => _loading = true);
     final list = await _chatService.getConversations();
     if (mounted) {
       setState(() {
@@ -125,7 +131,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Yuqoridagi + tugmasini bosing va yangi chat boshlang',
+              'Yoqqan e\'lon sahifasidan sotuvchiga yozing',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: AppColors.textSecondary,
@@ -139,7 +145,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   Widget _chatTile(BuildContext context, ConversationModel conv) {
     final user = conv.otherUser;
-    final preview = conv.lastMessage?.previewText ?? 'Chat boshlandi';
+    final last = conv.lastMessage;
+    final preview = last == null ? 'Chat boshlandi' : '${last.senderId == _myId ? 'Siz: ' : ''}${last.previewText}';
     final hasUnread = conv.unreadCount > 0;
     final theme = Theme.of(context);
 
@@ -201,6 +208,23 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         ),
                     ],
                   ),
+                  if (conv.lastElon != null) ...[
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        PhosphorIcon(PhosphorIconsFill.car, size: 13, color: AppColors.primary),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            '${conv.lastElon!.title} · ${conv.lastElon!.subtitle}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, color: AppColors.primary, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 4),
                   Row(
                     children: [
@@ -345,7 +369,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   String _formatTime(String iso) {
     try {
-      final dt = DateTime.parse(iso);
+      final dt = DateTime.parse(iso).toLocal();
       final now = DateTime.now();
       if (dt.day == now.day && dt.month == now.month && dt.year == now.year) {
         return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';

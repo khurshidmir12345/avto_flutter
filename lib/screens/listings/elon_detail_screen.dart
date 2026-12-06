@@ -2,6 +2,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../models/chat_elon_model.dart';
 import '../../models/conversation_model.dart';
 import '../../models/elon_model.dart';
 import '../../services/chat_service.dart';
@@ -37,6 +39,7 @@ class _ElonDetailScreenState extends State<ElonDetailScreen> {
   bool _togglingFavorite = false;
 
   bool _isGuest = true;
+  int? _myId;
 
   @override
   void initState() {
@@ -49,7 +52,11 @@ class _ElonDetailScreenState extends State<ElonDetailScreen> {
   Future<void> _initAuth() async {
     final loggedIn = await isLoggedIn();
     if (mounted) setState(() => _isGuest = !loggedIn);
-    if (loggedIn) _checkFavorite();
+    if (loggedIn) {
+      _checkFavorite();
+      final id = await currentUserId();
+      if (mounted) setState(() => _myId = id);
+    }
   }
 
   Future<void> _load() async {
@@ -186,6 +193,10 @@ class _ElonDetailScreenState extends State<ElonDetailScreen> {
                     if (elon.tavsif != null && elon.tavsif!.isNotEmpty) ...[
                       const SizedBox(height: 16),
                       _buildTavsifCard(elon),
+                    ],
+                    if (elon.hasLocation && !elon.locationApprox) ...[
+                      const SizedBox(height: 16),
+                      _buildLocationCard(elon),
                     ],
                     if (elon.telefon.isNotEmpty) ...[
                       const SizedBox(height: 16),
@@ -371,6 +382,95 @@ class _ElonDetailScreenState extends State<ElonDetailScreen> {
     );
   }
 
+  /// Mashinani ko'rish joyi: Yandex Xaritada ochish va yo'nalish olish.
+  Widget _buildLocationCard(ElonModel elon) {
+    final theme = Theme.of(context);
+    final lat = elon.latitude!, lng = elon.longitude!;
+
+    Future<void> open(String url) async {
+      final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      if (!ok && mounted) showSnackBar(context, 'Xaritani ochib bo\'lmadi', isError: true);
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSizes.paddingMedium),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(AppSizes.borderRadius),
+        boxShadow: [
+          BoxShadow(
+            color: theme.colorScheme.shadow.withValues(alpha: 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Mashinani ko\'rish joyi',
+            style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurfaceVariant,
+                  letterSpacing: 0.5,
+                ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: Center(child: PhosphorIcon(PhosphorIconsFill.mapPin, color: AppColors.primary)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  elon.locationAddress?.isNotEmpty == true ? elon.locationAddress! : elon.shahar,
+                  style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => open('https://yandex.uz/maps/?pt=$lng,$lat&z=16&l=map'),
+                  icon: PhosphorIcon(PhosphorIconsRegular.mapTrifold, size: 18),
+                  label: const Text('Xaritada'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => open('https://yandex.uz/maps/?rtext=~$lat,$lng&rtt=auto'),
+                  icon: PhosphorIcon(PhosphorIconsRegular.navigationArrow, size: 18, color: Colors.white),
+                  label: const Text('Yo\'nalish'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTavsifCard(ElonModel elon) {
     final theme = Theme.of(context);
     return Container(
@@ -497,6 +597,7 @@ class _ElonDetailScreenState extends State<ElonDetailScreen> {
           builder: (_) => ChatDetailScreen(
             conversationId: result.conversation!.id,
             otherUser: otherUser,
+            elon: ChatElonModel.fromElon(elon),
           ),
         ),
       );
@@ -507,7 +608,8 @@ class _ElonDetailScreenState extends State<ElonDetailScreen> {
 
   Widget _buildContactSection(ElonModel elon) {
     final theme = Theme.of(context);
-    final canChat = elon.userId != null;
+    // O'z e'loniga yozib bo'lmaydi
+    final canChat = elon.userId != null && elon.userId != _myId;
     final hasTelegram = elon.ownerTelegramUsername != null &&
         elon.ownerTelegramUsername!.trim().isNotEmpty;
 

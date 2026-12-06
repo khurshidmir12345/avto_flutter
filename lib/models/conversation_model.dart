@@ -1,9 +1,13 @@
+import 'chat_elon_model.dart';
+
 class ConversationModel {
   final int id;
   final ChatUserModel otherUser;
   final MessagePreviewModel? lastMessage;
   final String? lastMessageAt;
   final int unreadCount;
+  /// Suhbatda oxirgi marta tilga olingan e'lon
+  final ChatElonModel? lastElon;
 
   ConversationModel({
     required this.id,
@@ -11,6 +15,7 @@ class ConversationModel {
     this.lastMessage,
     this.lastMessageAt,
     this.unreadCount = 0,
+    this.lastElon,
   });
 
   factory ConversationModel.fromJson(Map<String, dynamic> json) {
@@ -23,7 +28,10 @@ class ConversationModel {
           ? MessagePreviewModel.fromJson(json['last_message'] as Map<String, dynamic>)
           : null,
       lastMessageAt: json['last_message_at'] as String?,
-      unreadCount: json['unread_count'] as int? ?? 0,
+      unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
+      lastElon: json['last_elon'] is Map<String, dynamic>
+          ? ChatElonModel.fromJson(json['last_elon'] as Map<String, dynamic>)
+          : null,
     );
   }
 }

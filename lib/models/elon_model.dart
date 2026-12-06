@@ -18,6 +18,10 @@ class ElonModel {
   final String? uzatishQutisi;
   final String? kraskaHolati;
   final String shahar;
+  final double? latitude;
+  final double? longitude;
+  final String? locationAddress;
+  final bool locationApprox;
   final String telefon;
   final String? tavsif;
   final bool? bankKredit;
@@ -45,6 +49,10 @@ class ElonModel {
     this.uzatishQutisi,
     this.kraskaHolati,
     required this.shahar,
+    this.latitude,
+    this.longitude,
+    this.locationAddress,
+    this.locationApprox = false,
     required this.telefon,
     this.tavsif,
     this.bankKredit,
@@ -59,6 +67,7 @@ class ElonModel {
     final imagesList = json['images'] as List<dynamic>? ?? [];
     final user = json['user'] as Map<String, dynamic>?;
     final category = json['category'] as Map<String, dynamic>?;
+    final location = json['location'] as Map<String, dynamic>?;
     return ElonModel(
       id: json['id'] as int,
       userId: user?['id'] as int? ?? json['user_id'] as int?,
@@ -77,6 +86,10 @@ class ElonModel {
       uzatishQutisi: json['uzatish_qutisi'] as String?,
       kraskaHolati: json['kraska_holati'] as String?,
       shahar: json['shahar'] as String? ?? '',
+      latitude: (location?['lat'] as num?)?.toDouble(),
+      longitude: (location?['lng'] as num?)?.toDouble(),
+      locationAddress: location?['address'] as String?,
+      locationApprox: location?['approx'] == true,
       telefon: json['telefon'] as String? ?? '',
       tavsif: json['tavsif'] as String?,
       bankKredit: json['bank_kredit'] as bool?,
@@ -87,6 +100,8 @@ class ElonModel {
       images: imagesList.map((e) => ElonImageModel.fromJson(e as Map<String, dynamic>)).toList(),
     );
   }
+
+  bool get hasLocation => latitude != null && longitude != null;
 
   String get narxFormatted {
     final n = double.tryParse(narx) ?? 0;

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import '../models/elon_model.dart';
+import '../models/map_pin_model.dart';
 import '../utils/constants.dart';
 import 'storage_service.dart';
 
@@ -63,6 +64,42 @@ class ElonlarService {
       return (items: <ElonModel>[], error: 'Serverga ulanib bo\'lmadi. Internet aloqasini tekshiring.');
     } catch (e) {
       return (items: <ElonModel>[], error: 'Kutilmagan xatolik: $e');
+    }
+  }
+
+  /// Xarita pinlari: ko'rinib turgan to'rtburchak (bbox) ichidagi e'lonlar.
+  Future<({List<MapPinModel> items, bool truncated, String? error})> getMapPins({
+    required double minLat,
+    required double maxLat,
+    required double minLng,
+    required double maxLng,
+    int? categoryId,
+    String? search,
+  }) async {
+    try {
+      final query = <String, String>{
+        'min_lat': minLat.toStringAsFixed(6),
+        'max_lat': maxLat.toStringAsFixed(6),
+        'min_lng': minLng.toStringAsFixed(6),
+        'max_lng': maxLng.toStringAsFixed(6),
+        if (categoryId != null) 'category_id': categoryId.toString(),
+        if (search != null && search.isNotEmpty) 'search': search,
+      };
+      final uri = Uri.parse(ApiConstants.elonlarMapUrl).replace(queryParameters: query);
+      final response = await http.get(uri, headers: await _authHeaders());
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final raw = data['data'] as List? ?? [];
+        return (
+          items: raw.map((e) => MapPinModel.fromJson(e as Map<String, dynamic>)).toList(),
+          truncated: data['truncated'] == true,
+          error: null,
+        );
+      }
+      return (items: <MapPinModel>[], truncated: false, error: 'Server xatosi: ${response.statusCode}');
+    } catch (_) {
+      return (items: <MapPinModel>[], truncated: false, error: "Serverga ulanib bo'lmadi");
     }
   }
 

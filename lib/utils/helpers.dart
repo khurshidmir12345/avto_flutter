@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../config/routes.dart';
+import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import 'constants.dart';
 
@@ -39,6 +40,23 @@ String _formatAmountWithSpaces(int amount) {
     buffer.write(str[i]);
   }
   return buffer.toString();
+}
+
+/// Narxni ko'rsatish: "25 000 USD"; compact: "$25K", "$12.5K", "120 mln".
+String formatPrice(String narx, String valyuta, {bool compact = false}) {
+  final n = (double.tryParse(narx) ?? 0).round();
+  if (!compact) return '${_formatAmountWithSpaces(n)} $valyuta';
+  String short(double v) => v >= 100 ? v.round().toString() : v.toStringAsFixed(1).replaceAll('.0', '');
+  if (valyuta == 'USD') {
+    return n >= 1000 ? '\$${short(n / 1000)}K' : '\$$n';
+  }
+  return n >= 1000000 ? '${short(n / 1000000)} mln' : _formatAmountWithSpaces(n);
+}
+
+/// Server vaqtini (ISO) qurilmaning mahalliy vaqtiga o'tkazadi.
+DateTime? parseServerTime(String? iso) {
+  if (iso == null || iso.isEmpty) return null;
+  return DateTime.tryParse(iso)?.toLocal();
 }
 
 /// Balansni UZS formatida ko'rsatadi (masalan: 50 000 so'm)
@@ -170,4 +188,20 @@ Future<void> launchTelegram(String username) async {
   if (await canLaunchUrl(uri)) {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
+}
+
+String? _cachedUserToken;
+int? _cachedUserId;
+
+/// Joriy foydalanuvchi id (xotirada keshlanadi; boshqa akkauntga kirilsa yangilanadi).
+Future<int?> currentUserId() async {
+  final token = await StorageService.getToken();
+  if (token == null) return null;
+  if (token == _cachedUserToken && _cachedUserId != null) return _cachedUserId;
+  final user = await ApiService().getCurrentUser();
+  if (user != null) {
+    _cachedUserToken = token;
+    _cachedUserId = user.id;
+  }
+  return user?.id;
 }

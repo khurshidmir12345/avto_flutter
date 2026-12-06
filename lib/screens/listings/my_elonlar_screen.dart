@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../config/env.dart';
+import '../map/location_picker_screen.dart';
 import '../../config/routes.dart';
 import '../../models/elon_model.dart';
 import '../../services/elonlar_service.dart';
@@ -106,6 +108,23 @@ class _MyElonlarScreenState extends State<MyElonlarScreen> {
     }
   }
 
+  Future<void> _setLocation(ElonModel elon) async {
+    final initial = elon.hasLocation && !elon.locationApprox
+        ? PickedLocation(lat: elon.latitude!, lng: elon.longitude!, address: elon.locationAddress)
+        : null;
+    final picked = await LocationPickerScreen.open(context, initial: initial);
+    if (picked == null || !mounted) return;
+
+    final result = await _elonlarService.update(elon.id, {
+      'latitude': picked.lat,
+      'longitude': picked.lng,
+      'location_address': picked.address,
+    });
+    if (!mounted) return;
+    showSnackBar(context, result.success ? 'Joy saqlandi' : result.message, isError: !result.success);
+    if (result.success) _loadInitial();
+  }
+
   Future<void> _deleteElon(ElonModel elon) async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -177,6 +196,16 @@ class _MyElonlarScreenState extends State<MyElonlarScreen> {
                   ));
                 },
               ),
+              if (!isSold && AppEnv.hasMapKey)
+                ListTile(
+                  leading: PhosphorIcon(PhosphorIconsRegular.mapPinLine, color: AppColors.primary),
+                  title: Text(elon.hasLocation && !elon.locationApprox ? 'Joyini o\'zgartirish' : 'Xaritada joyini belgilash'),
+                  subtitle: elon.hasLocation && !elon.locationApprox ? null : const Text('E\'loningiz xaritada aniq joyda ko\'rinadi'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _setLocation(elon);
+                  },
+                ),
               if (!isSold)
                 ListTile(
                   leading: const PhosphorIcon(PhosphorIconsRegular.checkCircle, color: Colors.orange),

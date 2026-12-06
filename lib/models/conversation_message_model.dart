@@ -1,3 +1,5 @@
+import 'chat_elon_model.dart';
+
 class ConversationMessageModel {
   final int id;
   final int conversationId;
@@ -8,6 +10,7 @@ class ConversationMessageModel {
   final String? mediaMime;
   final bool readAt;
   final String? createdAt;
+  final ChatElonModel? elon;
 
   ConversationMessageModel({
     required this.id,
@@ -19,6 +22,7 @@ class ConversationMessageModel {
     this.mediaMime,
     required this.readAt,
     this.createdAt,
+    this.elon,
   });
 
   factory ConversationMessageModel.fromJson(Map<String, dynamic> json) {
@@ -32,6 +36,9 @@ class ConversationMessageModel {
       mediaMime: json['media_mime'] as String?,
       readAt: json['read_at'] == true,
       createdAt: json['created_at'] as String?,
+      elon: json['elon'] is Map<String, dynamic>
+          ? ChatElonModel.fromJson(json['elon'] as Map<String, dynamic>)
+          : null,
     );
   }
 

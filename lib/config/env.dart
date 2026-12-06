@@ -9,4 +9,10 @@ class AppEnv {
   static bool get isDev => !isProd;
 
   static const String host = name == 'prod' ? 'https://avtovodiy.uz' : 'https://dev.avtovodiy.uz';
+
+  /// Yandex MapKit kaliti: --dart-define=YANDEX_MAPKIT_KEY=...
+  /// (developer.tech.yandex.ru → MapKit Mobile SDK)
+  static const String yandexMapkitKey = String.fromEnvironment('YANDEX_MAPKIT_KEY');
+
+  static bool get hasMapKey => yandexMapkitKey.isNotEmpty;
 }

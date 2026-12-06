@@ -33,6 +33,8 @@
 	</dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Ovozli xabar yuborish uchun mikrofon ruxsati kerak</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Yaqiningizdagi e'lonlarni xaritada ko'rsatish va mashinani ko'rish joyini belgilash uchun</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>E'lon rasmlarini tanlash uchun ruxsat kerak</string>
 	<key>UIApplicationSceneManifest</key>
