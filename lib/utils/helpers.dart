@@ -173,21 +173,46 @@ Future<bool> requireAuth(BuildContext context, {String? message}) async {
   return false;
 }
 
-Future<void> launchPhone(String phone) async {
-  final uri = Uri.parse('tel:${phone.replaceAll(RegExp(r'\D'), '')}');
-  if (await canLaunchUrl(uri)) {
-    await launchUrl(uri);
+/// Havolani ochadi. Android 11+ da canLaunchUrl ko'pincha false qaytaradi —
+/// shuning uchun to'g'ridan-to'g'ri ochib ko'riladi, bo'lmasa brauzer orqali.
+/// "@kanal", "t.me/kanal", "kanal.uz" kabi chala havolalar ham to'g'rilanadi.
+Future<bool> openLink(String? raw, {BuildContext? context}) async {
+  final uri = normalizeLink(raw);
+  var ok = false;
+  if (uri != null) {
+    try {
+      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!ok && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      try {
+        ok = await launchUrl(uri, mode: LaunchMode.platformDefault);
+      } catch (_) {}
+    }
   }
+  if (!ok && context != null && context.mounted) {
+    showSnackBar(context, "Havolani ochib bo'lmadi", isError: true);
+  }
+  return ok;
+}
+
+Uri? normalizeLink(String? raw) {
+  var s = (raw ?? '').trim();
+  if (s.isEmpty) return null;
+  if (s.startsWith('@')) s = 'https://t.me/${s.substring(1)}';
+  if (RegExp(r'^(tel|mailto|sms|tg|geo|yandexmaps):', caseSensitive: false).hasMatch(s)) return Uri.tryParse(s);
+  if (!RegExp(r'^https?://', caseSensitive: false).hasMatch(s)) s = 'https://$s';
+  return Uri.tryParse(s);
+}
+
+Future<void> launchPhone(String phone) async {
+  await openLink('tel:+${phone.replaceAll(RegExp(r'\D'), '')}');
 }
 
 /// Telegram profilga ochish (t.me/username)
 Future<void> launchTelegram(String username) async {
   final clean = username.replaceAll('@', '').trim();
   if (clean.isEmpty) return;
-  final uri = Uri.parse('https://t.me/$clean');
-  if (await canLaunchUrl(uri)) {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-  }
+  await openLink('https://t.me/$clean');
 }
 
 String? _cachedUserToken;

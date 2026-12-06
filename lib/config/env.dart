@@ -12,7 +12,10 @@ class AppEnv {
 
   /// Yandex MapKit kaliti: --dart-define=YANDEX_MAPKIT_KEY=...
   /// (developer.tech.yandex.ru → MapKit Mobile SDK)
-  static const String yandexMapkitKey = String.fromEnvironment('YANDEX_MAPKIT_KEY');
+  static const String yandexMapkitKey = String.fromEnvironment(
+    'YANDEX_MAPKIT_KEY',
+    defaultValue: '68aee0b0-392a-4f7a-aaab-60ec9492c2db',
+  );
 
   static bool get hasMapKey => yandexMapkitKey.isNotEmpty;
 }

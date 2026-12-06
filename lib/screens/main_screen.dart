@@ -123,7 +123,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       body: IndexedStack(
         index: _currentIndex,
         children: [
-          HomeScreen(onCategoryTap: _onCategoryTap),
+          HomeScreen(
+            onCategoryTap: _onCategoryTap,
+            onOpenListings: () => _onTabTap(1),
+            onOpenMap: () => _onTabTap(2),
+          ),
           ListingsScreen(categoryId: _selectedCategoryId),
           // Xarita faqat birinchi ochilganda yaratiladi (MapKit yengil ishga tushsin)
           _currentIndex == 2 || _mapOpened ? _buildMap() : const SizedBox.shrink(),

@@ -51,12 +51,7 @@ class _TelegramLinkScreenState extends State<TelegramLinkScreen> {
   Future<void> _openBot() async {
     if (_botLink == null || _botLink!.isEmpty) return;
 
-    final uri = Uri.tryParse(_botLink!);
-    if (uri != null && await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else if (mounted) {
-      showSnackBar(context, 'Linkni ochib bo\'lmadi', isError: true);
-    }
+    await openLink(_botLink, context: context);
   }
 
   Future<void> _unlinkTelegram() async {

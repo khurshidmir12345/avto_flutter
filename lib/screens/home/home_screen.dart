@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../../utils/helpers.dart';
 import '../../models/category_model.dart';
 import '../../models/advertisement_model.dart';
 import '../../models/telegram_channel_model.dart';
@@ -15,9 +15,13 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.onCategoryTap,
+    this.onOpenListings,
+    this.onOpenMap,
   });
 
   final void Function(int categoryId) onCategoryTap;
+  final VoidCallback? onOpenListings;
+  final VoidCallback? onOpenMap;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -141,10 +145,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _onAdTap(AdvertisementModel ad) async {
     _adService.trackView(ad.id);
     if (ad.link != null && ad.link!.isNotEmpty) {
-      final uri = Uri.tryParse(ad.link!);
-      if (uri != null && await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
+      await openLink(ad.link, context: context);
     }
   }
 
@@ -257,28 +258,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 _buildTelegramChannelsSection(theme),
               ],
               const SizedBox(height: 24),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSizes.paddingMedium),
-                child: Text(
-                  "So'nggi e'lonlar",
-                  style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text(
-                    "E'lonlar sahifasiga o'ting",
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                  ),
-                ),
-              ),
+              _buildQuickActions(theme),
+              const SizedBox(height: 8),
             ],
           ),
         ),
@@ -491,184 +472,310 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildTelegramChannelsSection(ThemeData theme) {
+  static const _tgBlue = Color(0xFF229ED9);
+  static const _tgBlueDark = Color(0xFF1A6FB0);
+
+  Widget _buildQuickActions(ThemeData theme) {
+    Widget tile({
+      required IconData icon,
+      required String title,
+      required String subtitle,
+      required List<Color> colors,
+      VoidCallback? onTap,
+      String? badge,
+    }) {
+      return Expanded(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: onTap,
+            child: Ink(
+              height: 128,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                boxShadow: [
+                  BoxShadow(color: colors.last.withValues(alpha: 0.28), blurRadius: 14, offset: const Offset(0, 6)),
+                ],
+              ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    right: -10,
+                    bottom: -14,
+                    child: PhosphorIcon(icon, size: 82, color: Colors.white.withValues(alpha: 0.16)),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            child: Center(child: PhosphorIcon(icon, size: 20, color: Colors.white)),
+                          ),
+                          const Spacer(),
+                          if (badge != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                badge,
+                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: colors.last),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const Spacer(),
+                      Text(title,
+                          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      Text(subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSizes.paddingMedium),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
+          tile(
+            icon: PhosphorIconsFill.car,
+            title: "Barcha e'lonlar",
+            subtitle: 'Filtr va qidiruv',
+            colors: [AppColors.primaryLight, AppColors.primary],
+            onTap: widget.onOpenListings,
+          ),
+          const SizedBox(width: 12),
+          tile(
+            icon: PhosphorIconsFill.mapTrifold,
+            title: 'Xaritada',
+            subtitle: 'Yaqiningizdagi mashinalar',
+            colors: const [Color(0xFFFF8A3D), Color(0xFFE5532D)],
+            onTap: widget.onOpenMap,
+            badge: 'YANGI',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTelegramChannelsSection(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSizes.paddingMedium),
+          child: Row(
             children: [
-              Expanded(
-                child: Text(
-                  'Telegram Kanallar',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
-              ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0088CC).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                width: 34,
+                height: 34,
+                decoration: const BoxDecoration(color: _tgBlue, shape: BoxShape.circle),
+                child: const Center(child: Icon(Icons.send_rounded, size: 17, color: Colors.white)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.send_rounded, size: 12, color: const Color(0xFF0088CC)),
-                    const SizedBox(width: 4),
                     Text(
-                      'Avtomatik',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: const Color(0xFF0088CC),
-                        fontWeight: FontWeight.w600,
-                      ),
+                      'Telegram kanallarimiz',
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      "Yangi e'lonlar avtomatik joylanadi",
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            "E'lonlar avtomatik ravishda kanallarga joylanadi",
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 150,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: AppSizes.paddingMedium),
+            itemCount: _channels.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, i) => _buildChannelCard(context, _channels[i], theme),
           ),
-          const SizedBox(height: 12),
-          ..._channels.map((channel) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _buildChannelCard(context, channel, theme),
-              )),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
   Future<void> _onChannelTap(TelegramChannelModel channel) async {
-    final uri = Uri.tryParse(channel.link);
-    if (uri != null && await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    await openLink(channel.link, context: context);
   }
 
-  Widget _buildChannelCard(
-    BuildContext context,
-    TelegramChannelModel channel,
-    ThemeData theme,
-  ) {
-    final isDark = theme.brightness == Brightness.dark;
-    return GestureDetector(
-      onTap: () => _onChannelTap(channel),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: const Color(0xFF0088CC).withValues(alpha: isDark ? 0.2 : 0.12),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: theme.colorScheme.shadow.withValues(alpha: 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0088CC), Color(0xFF00AAEE)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(12),
+  Widget _buildChannelCard(BuildContext context, TelegramChannelModel channel, ThemeData theme) {
+    final width = _channels.length == 1 ? MediaQuery.of(context).size.width - AppSizes.paddingMedium * 2 : 260.0;
+    final initial = channel.name.isNotEmpty ? channel.name[0].toUpperCase() : 'T';
+
+    return SizedBox(
+      width: width,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: () => _onChannelTap(channel),
+          child: Ink(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF2AABEE), _tgBlueDark],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              child: channel.avatarUrl != null
-                  ? ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: CachedNetworkImage(
-                        imageUrl: channel.avatarUrl!,
-                        width: 46,
-                        height: 46,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) => const Icon(
-                          Icons.send_rounded,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                      ),
-                    )
-                  : const Icon(Icons.send_rounded, color: Colors.white, size: 22),
+              boxShadow: [
+                BoxShadow(color: _tgBlue.withValues(alpha: 0.3), blurRadius: 14, offset: const Offset(0, 6)),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    channel.name,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            child: Stack(
+              children: [
+                // Fon bezagi: yarim shaffof doiralar va qog'oz samolyot
+                Positioned(
+                  right: -30,
+                  top: -40,
+                  child: Container(
+                    width: 120,
+                    height: 120,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.08)),
                   ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      if (channel.username != null) ...[
-                        Text(
-                          '@${channel.username}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: const Color(0xFF0088CC),
+                ),
+                Positioned(
+                  right: 6,
+                  bottom: 34,
+                  child: Transform.rotate(
+                    angle: -0.35,
+                    child: Icon(Icons.send_rounded, size: 54, color: Colors.white.withValues(alpha: 0.12)),
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.2),
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: ClipOval(
+                            child: channel.avatarUrl != null
+                                ? CachedNetworkImage(
+                                    imageUrl: channel.avatarUrl!,
+                                    fit: BoxFit.cover,
+                                    errorWidget: (_, _, _) => _channelInitial(initial),
+                                  )
+                                : _channelInitial(initial),
                           ),
                         ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                channel.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800),
+                              ),
+                              if (channel.username != null)
+                                Text(
+                                  '@${channel.username}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 12.5),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    Row(
+                      children: [
                         if (channel.memberCount > 0)
-                          Text(
-                            '  •  ',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const PhosphorIcon(PhosphorIconsFill.users, size: 13, color: Colors.white),
+                                const SizedBox(width: 5),
+                                Text(
+                                  _formatMemberCount(channel.memberCount),
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ],
                             ),
                           ),
-                      ],
-                      if (channel.memberCount > 0)
-                        Text(
-                          _formatMemberCount(channel.memberCount),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            "Obuna bo'lish",
+                            style: TextStyle(color: _tgBlueDark, fontSize: 12.5, fontWeight: FontWeight.w800),
                           ),
                         ),
-                    ],
-                  ),
-                ],
-              ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
             ),
-            PhosphorIcon(
-              PhosphorIconsRegular.arrowSquareOut,
-              size: 18,
-              color: const Color(0xFF0088CC),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
+  Widget _channelInitial(String initial) => Center(
+        child: Text(initial, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+      );
+
   String _formatMemberCount(int count) {
     if (count >= 1000000) {
-      return '${(count / 1000000).toStringAsFixed(1)}M obunachi';
+      return '${(count / 1000000).toStringAsFixed(1).replaceAll('.0', '')}M obunachi';
     } else if (count >= 1000) {
-      return '${(count / 1000).toStringAsFixed(1)}K obunachi';
+      return '${(count / 1000).toStringAsFixed(1).replaceAll('.0', '')}K obunachi';
     }
     return '$count obunachi';
   }

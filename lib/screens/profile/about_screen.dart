@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../../utils/helpers.dart';
 import '../../utils/constants.dart';
 
 class AboutScreen extends StatelessWidget {
@@ -289,10 +289,7 @@ class AboutScreen extends StatelessWidget {
   }
 
   Future<void> _openUrl(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri != null && await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    await openLink(url);
   }
 
   Widget _buildContactCard(BuildContext context, ThemeData theme) {
@@ -342,9 +339,6 @@ class AboutScreen extends StatelessWidget {
   }
 
   Future<void> _openTelegram(BuildContext context) async {
-    final uri = Uri.parse('https://t.me/avto_vodiyuz');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    await openLink('https://t.me/avto_vodiyuz', context: context);
   }
 }

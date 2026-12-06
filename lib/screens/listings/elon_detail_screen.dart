@@ -388,8 +388,7 @@ class _ElonDetailScreenState extends State<ElonDetailScreen> {
     final lat = elon.latitude!, lng = elon.longitude!;
 
     Future<void> open(String url) async {
-      final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-      if (!ok && mounted) showSnackBar(context, 'Xaritani ochib bo\'lmadi', isError: true);
+      await openLink(url, context: context);
     }
 
     return Container(
