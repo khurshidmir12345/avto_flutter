@@ -28,3 +28,9 @@
 -keepattributes SourceFile,LineNumberTable
 -keepattributes Signature
 -keepattributes Exceptions
+
+## Yandex MapKit — native kod Java klasslarini nomi bo'yicha chaqiradi (JNI).
+## R8 ularni o'zgartirsa xarita kulrang kataklar bo'lib qoladi.
+-keep class com.yandex.** { *; }
+-keep interface com.yandex.** { *; }
+-dontwarn com.yandex.**

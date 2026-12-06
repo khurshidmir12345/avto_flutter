@@ -121,7 +121,10 @@ Future<({ymk.Point? point, String? error})> getMyLocation() async {
 
 /// Yandex kaliti berilmagan build uchun tushunarli xabar.
 class MapUnavailable extends StatelessWidget {
-  const MapUnavailable({super.key});
+  const MapUnavailable({super.key, this.details});
+
+  /// Texnik sabab (xatolikni aniqlash uchun)
+  final String? details;
 
   @override
   Widget build(BuildContext context) {
@@ -144,6 +147,14 @@ class MapUnavailable extends StatelessWidget {
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
+            if (details != null) ...[
+              const SizedBox(height: 12),
+              SelectableText(
+                details!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error),
+              ),
+            ],
           ],
         ),
       ),

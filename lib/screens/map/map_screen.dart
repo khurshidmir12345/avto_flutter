@@ -9,6 +9,7 @@ import 'package:yandex_maps_mapkit_lite/mapkit.dart' as ymk;
 import 'package:yandex_maps_mapkit_lite/yandex_map.dart';
 
 import '../../config/env.dart';
+import '../../main.dart' show mapkitInitError;
 import '../../models/map_pin_model.dart';
 import '../../services/elonlar_service.dart';
 import '../../utils/constants.dart';
@@ -41,6 +42,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver, Mapk
   bool _loading = false;
   bool _locating = false;
   bool _truncated = false;
+  bool _zoomedOut = false;
   String? _error;
   Timer? _debounce;
   int _requestSeq = 0;
@@ -80,7 +82,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver, Mapk
     _collection = map.mapObjects.addClusterizedPlacemarkCollection(_clusterListener);
     _collection!.addTapListener(_tapListener);
 
-    _scheduleLoad(immediate: true);
+    // Kamera vodiyga joylashib, xarita o'lchami aniq bo'lgach yuklaymiz
+    _debounce = Timer(const Duration(milliseconds: 700), _loadVisible);
   }
 
   void _onCamera(ymk.CameraPosition position, bool finished) {
@@ -96,6 +99,16 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver, Mapk
     final window = _mapWindow;
     if (window == null || !mounted) return;
 
+    // Juda uzoqlashtirilgan (butun mamlakat/dunyo) — so'rov yubormaymiz
+    if (window.map.cameraPosition.zoom < 6) {
+      setState(() {
+        _error = null;
+        _zoomedOut = true;
+      });
+      return;
+    }
+    if (_zoomedOut) setState(() => _zoomedOut = false);
+
     final region = window.map.visibleRegion;
     final lats = [region.topLeft.latitude, region.topRight.latitude, region.bottomLeft.latitude, region.bottomRight.latitude];
     final lngs = [region.topLeft.longitude, region.topRight.longitude, region.bottomLeft.longitude, region.bottomRight.longitude];
@@ -103,10 +116,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver, Mapk
     var minLng = lngs.reduce(math.min), maxLng = lngs.reduce(math.max);
     // Chetlarda ham pin tayyor tursin — 25% zaxira
     final padLat = (maxLat - minLat) * 0.25, padLng = (maxLng - minLng) * 0.25;
-    minLat -= padLat;
-    maxLat += padLat;
-    minLng -= padLng;
-    maxLng += padLng;
+    minLat = math.max(-85, minLat - padLat);
+    maxLat = math.min(85, maxLat + padLat);
+    minLng = math.max(-180, minLng - padLng);
+    maxLng = math.min(180, maxLng + padLng);
 
     final seq = ++_requestSeq;
     setState(() => _loading = true);
@@ -252,6 +265,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver, Mapk
   @override
   Widget build(BuildContext context) {
     if (!AppEnv.hasMapKey) return const MapUnavailable();
+    if (mapkitInitError != null) return MapUnavailable(details: mapkitInitError);
 
     final bottomInset = _selected != null ? 150.0 : 16.0;
 
@@ -333,7 +347,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver, Mapk
   Widget _buildStatusChip() {
     final theme = Theme.of(context);
     String text;
-    if (_error != null) {
+    if (_zoomedOut) {
+      text = "E'lonlarni ko'rish uchun xaritani yaqinlashtiring";
+    } else if (_error != null) {
       text = _error!;
     } else if (_loading && _pins.isEmpty) {
       text = 'Yuklanmoqda...';
